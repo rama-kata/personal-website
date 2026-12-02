@@ -2,6 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 
 // Source of truth: public/Riiny_Giir_Resume.pdf. Keep this page in sync with it.
+// Deliberate exception: the Bukra App Store and Google Play links are on this page only.
 const PDF = '/Riiny_Giir_Resume.pdf';
 
 type Link = { label: string; href: string };
@@ -19,7 +20,11 @@ const experience: Entry[] = [
     org: 'Bukra',
     role: 'CTO / Co-founder',
     when: 'Jun 2026 – Present',
-    links: [{ label: 'bukra.co', href: 'https://bukra.co' }],
+    links: [
+      { label: 'bukra.co', href: 'https://bukra.co' },
+      { label: 'App Store', href: 'https://apps.apple.com/app/bukra/id6824829175' },
+      { label: 'Google Play', href: 'https://play.google.com/store/apps/details?id=co.bukra.app' },
+    ],
     bullets: [
       'Co-built a transport booking platform for buses, flights and parcels, live in six African countries, with a booking site, operator dashboard and portals for airlines and agents (Next.js, TypeScript, Express, PostgreSQL)',
       'Integrated five payment providers (M-Pesa, MTN MoMo, PawaPay, PayGate, Stripe), handling refunds, payouts and provider outages',

@@ -5,9 +5,10 @@ interface Props {
   year: string;
   href?: string;
   team?: string[];
+  links?: { label: string; href: string }[];
 }
 
-const { title, description, year, href, team } = Astro.props;
+const { title, description, year, href, team, links } = Astro.props;
 ---
 
 <article class="group flex min-h-64 flex-col justify-between rounded-3xl border border-[var(--color-border)] bg-[var(--color-muted-surface)] p-8 shadow-[0_8px_24px_rgba(0,0,0,0.06)] dark:border-[var(--color-border-on-dark)] dark:bg-[color-mix(in_srgb,var(--color-foreground)_88%,white_12%)]">
@@ -24,9 +25,19 @@ const { title, description, year, href, team } = Astro.props;
       +
     </span>
   </div>
-  <p class="mt-16 text-base leading-relaxed text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+  <div class="mt-16">
+  <p class="text-base leading-relaxed text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
     {description}
   </p>
+  {links?.length ? (
+    <p class="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+      {links.map((l) => (
+        <a class="inline-flex min-h-11 items-center" href={l.href} rel={l.href.startsWith('http') ? 'noopener noreferrer' : undefined}>
+          {l.label} <span aria-hidden="true">&nbsp;›</span>
+        </a>
+      ))}
+    </p>
+  ) : null}
   {team && (
     <p class="mt-4 text-sm text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
       Team: {team.map((name, i) => (
@@ -34,4 +45,5 @@ const { title, description, year, href, team } = Astro.props;
       ))}
     </p>
   )}
+  </div>
 </article>
