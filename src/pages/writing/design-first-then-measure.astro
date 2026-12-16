@@ -1,0 +1,231 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Design first, then measure"
+  description="A response to Jaka Pandza's 'Design first, then spend tokens', with what structuring the work actually did on three AI projects I built."
+>
+  <article class="mx-auto max-w-2xl py-20 sm:py-28" aria-labelledby="post-title">
+    <header class="text-center">
+      <p class="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+        December 2026 · Response
+      </p>
+      <h1 id="post-title" class="mt-6 text-5xl font-semibold leading-[0.98] tracking-tight sm:text-6xl">
+        Design first, then measure
+        <span class="font-display block italic text-[0.9em] text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+          what structure did on three things I built
+        </span>
+      </h1>
+    </header>
+
+    <div class="post mt-16">
+      <p>
+        I read Jaka Pandza's post
+        <a href="https://www.linkedin.com/feed/update/urn:li:activity:7536544924997988352/" rel="noopener noreferrer">"Design first, then spend tokens"</a>,
+        which argues that the quality of
+        an AI system depends less on how many agents you build and more on how deliberately you structure
+        the work around them. It draws on two pieces, a paper on folder structure as agent architecture and
+        an article called "Your Folder Structure Is Your Architecture", and it asks four questions before
+        building anything: where does context live, where does a model call earn its cost, one agent or
+        several, and what does a human review.
+      </p>
+      <p>
+        I also read the paper, Jake Van Clief and David McDermott's
+        <a href="https://arxiv.org/abs/2603.16021v2" rel="noopener noreferrer">"Interpretable Context Methodology: Folder Structure as Agentic Architecture"</a>.
+        It proposes replacing agent frameworks with folders. Each numbered folder is a stage, plain text
+        files tell a single agent what to do at that stage and which files to read, local scripts do the
+        work that doesn't need AI, and a person reviews and edits each stage's output before the next one
+        runs.
+      </p>
+      <p>
+        I agree with all four. I only came across the post after I'd built cellar and FastBreak, and most of
+        it was familiar, because those projects had pushed me to the same rules the hard way. With FinRay,
+        that makes three projects where I measured what these questions look like in practice. So instead of
+        agreeing in general, here is what I found, including where the answer was less tidy than the post
+        suggests. I'd add a fifth question too.
+      </p>
+
+      <h2>Where does intelligence earn its cost?</h2>
+      <p>
+        This is the question I agree with most, because it was the rule I kept coming back to on cellar,
+        a support agent for a wine shop: code where an action must happen, and the model where judgment
+        helps. Refund limits, the 21+ age rule and asking before anything it can't undo all live in code the
+        model can't talk its way around. When I caught the agent telling a customer their order was
+        cancelled when it never called the cancel tool, more instructions in the prompt didn't fix it. A
+        check in code that compares the reply with what actually happened in the database did.
+      </p>
+      <p>
+        FinRay, a banking assistant, is where I tested this most directly. I started from one rule: the
+        model proposes, code decides. The model can ask for a transfer, but nothing moves until the customer
+        approves a card the bank builds from its own data, and limits, fees and the passcode for large
+        transfers are enforced by the bank, not by a prompt. Then I ran the same 60 test scenarios on three
+        sizes of the same model. The 14B passed 59, the 8B 44 and the 4B 38. Across all 180 runs, no model
+        moved money without a confirmed card or touched another customer's account. Every failure was
+        something not done, never something done wrong. The smaller models were worse, but they weren't
+        dangerous, because the dangerous part was never up to them.
+      </p>
+      <p>
+        The prompt kept losing to code there too. Asked to "open a new savings account", the model picked
+        one of three savings products on its own, and a line in the prompt telling it to ask first made no
+        difference. A check in code that the customer had actually named a product did. Every time I tried to
+        fix behaviour with the prompt, it either didn't work or quietly broke something else. Every time I
+        moved it into code, it held.
+      </p>
+      <p>
+        But I'd add a warning. Moving a step into code makes it predictable, not complete. FastBreak, an
+        NBA stats assistant, has a check in code that holds back any answer with a number that isn't in the
+        query results. Then someone asked who scored the most points in a game last season, and it answered
+        with a player's whole-season total. The check passed, because that number really was in the rows.
+        The query had answered a different question. Code can prove the answer came from the data. It can't
+        prove the model asked the data the right thing. That is why FastBreak shows the query and the rows
+        under every answer, so a person can.
+      </p>
+      <p>
+        A check in code also only covers what it runs on. FinRay replaces any reply whose dollar amounts
+        aren't in what the tools returned, but at first it only ran when the model had searched the policies.
+        The 4B model answered an overdraft question without searching, said the fee was $35 when it is $30,
+        and cited a section that doesn't exist. The check never saw it. Now every reply is checked.
+      </p>
+
+      <h2>Where does context live?</h2>
+      <p>
+        The post's strongest claim is that well-modelled structure gives agents a path to the right data.
+        FastBreak had already tested a version of it. After launch, I added a semantic layer: tested tables
+        where definitions like minutes, wins, off the bench and per-game averages are worked out once, and
+        the model reads their descriptions instead of my prompt.
+      </p>
+      <p>
+        On the same 50 test questions, accuracy didn't move. It was 36 before and 37 after. What changed was
+        the kind of mistake. The definition errors went away, like averaging over players instead of games.
+        A new one appeared: one table has a row for each team in a game, so the model counted 118 overtime
+        games in a season that had 59. The structure told the model what a number means. It didn't tell it
+        what a row is. It did make each right answer take about a third less model time, and it let the
+        site show which definitions an answer used. So structure paid off, but in cost and in being able to
+        explain an answer, not in the accuracy I expected. FastBreak is four small tables, and the gains
+        people report come from large, messy schemas, so I'd expect more from it at enterprise scale. I'd
+        still want to measure it there instead of assuming it.
+      </p>
+      <p>
+        The paper makes a related case. Loading only the files a stage needs keeps each step to 2,000 to
+        8,000 tokens, against about 42,000 for one prompt holding everything, and it argues that the smaller
+        context also gives better output, because models do worse when what matters is buried in a long
+        prompt. A semantic layer isn't the same thing as staged files, but it is close enough to be a data
+        point, and mine split the same way. The cost half held. The quality half didn't show up at my
+        scale.
+      </p>
+      <p>
+        There is a second half to where context lives: whether it actually arrives. In FastBreak, the
+        database schema sat at the top of the prompt, exactly where I'd put it on purpose. When the model's
+        replies got long, Ollama's default context limit silently dropped the oldest text, which was the
+        schema. Nothing errored. Deciding where context lives is design. Checking that the model still has
+        it at the step that needs it is testing.
+      </p>
+      <p>
+        FinRay added one more part: how the model gets from one place to the next. Its policy
+        documents were written to be hard: fees are cited by a code, with the amount only in a separate fee
+        table. On two test questions the model found the first document, said honestly that the figure was
+        somewhere else, and stopped. I told it to search again, and it didn't. With thinking on it still
+        didn't, and took five times as long. The fix was to make the search follow the references itself, so
+        a fee code in a result pulls in its row of the fee table. The structure was there. The model just
+        wouldn't walk it, so code had to.
+      </p>
+      <p>
+        One result there argues for the paper's design in a way it doesn't mention. FinRay's instructions and
+        tool definitions are about 1,150 tokens at the start of every request. When that start stays exactly
+        the same, Ollama reuses its earlier work and handles it in 53 milliseconds. Change one character at
+        the top and it takes 803. Files that load first and rarely change, like the paper's top layers, get
+        that for free.
+      </p>
+
+      <h2>One agent, or several?</h2>
+      <p>
+        All three projects are one model working through fixed steps, and none of them needed more. The hard
+        problems weren't about how many agents there were. They were a model claiming an action it never
+        took, a setting deleting part of the prompt, a query answering the wrong question, and on FinRay, a
+        small model describing a transfer in a sentence instead of calling the tool. Adding agents
+        wouldn't have fixed any of those, and it would have made each one harder to find. My work so far
+        has been sequential, so I can't speak to the concurrent case the post describes, but I agree with
+        starting from one and adding more only when something specific needs it.
+      </p>
+      <p>
+        One detail in the paper is worth knowing before quoting "one agent". In its own setup, the main
+        agent, Claude Opus 4.6, hands tasks within a stage to Claude Sonnet 4.6 sub-agents, and the folder
+        structure decides what context they get. So the claim is really one orchestrator and no framework,
+        not one model doing everything. That still fits my experience. What mattered was that each step had
+        a clear job and clear inputs, not how many models ran it.
+      </p>
+
+      <h2>What does a human review?</h2>
+      <p>
+        In cellar, the agent stops and asks before anything it can't undo, and the details on the
+        confirmation card come from the database, not the model. In FastBreak, the person asking is the
+        reviewer, which is why every answer shows its query and rows. In FinRay, every change waits on a card
+        whose lines come from the bank, and a transfer of $2,500 or more also needs a passcode. In each case,
+        deciding what a person reviews also decided what the interface had to show them. That is a design
+        decision that is much easier to make early, as the post says.
+      </p>
+      <p>
+        The reviewer also needs the right evidence, not just some evidence. The first time I asked FinRay
+        about the fee for closing an account early, it said $15 and cited the account closing policy. That
+        policy only says a fee applies. The $15 is in the fee table. Anyone who clicked through to check would
+        not have found the number. Now every answer lists all the sources it relied on, including the one
+        that states each figure.
+      </p>
+
+      <h2>The question I'd add: how will you know?</h2>
+      <p>
+        Every finding above came from a test I wrote before building, not from the design itself. On
+        FastBreak I wrote 50 questions with the right answers first, and an answer only counts if the query
+        returns the same rows. On cellar, every score comes from checking the store's database, not from
+        reading a reply and deciding it looks right. On FinRay, each of the 60 scenarios starts from a freshly
+        seeded bank and is scored on what changed in the database. Without that, the semantic layer would
+        have looked like a clear win, the context bug would have stayed hidden, and I'd have believed my
+        number checks caught more than they do.
+      </p>
+      <p>
+        It also matters what you measure. On FinRay I fine-tuned the model that finds policy passages, and
+        on its own it got better, from 70% to 78% of answers found in the top five. With the reranker after
+        it, both versions ended at exactly 82%. Measuring only the part I'd changed would have told me to
+        ship it. Measuring the whole search told me it wasn't where the bottleneck was.
+      </p>
+      <p>
+        The paper is honest about this gap. Its own limitations section says no controlled comparison has
+        been run between its staged loading and a single large prompt on the same tasks, so "the claim that
+        scoped context improves output quality rests on the theoretical support from the 'lost in the
+        middle' literature and practitioner judgment rather than measured effect sizes." Its evidence on
+        how people use it comes from conversations with an invite-only community, and every test used one
+        model family. That isn't a criticism. It is a design paper, and it names the comparison it would
+        need. But it is the step I'd most want a team to run before adopting any structure, because on
+        FastBreak the structure I was sure would help did something different from what I expected.
+      </p>
+      <p>
+        So I'd put it as: design first, then measure, then spend tokens. Structure is a hypothesis about what
+        will help the model. A small test set with known answers is how you find out whether it did.
+      </p>
+      <p>
+        The full stories are in the <a href="/writing/building-cellar">cellar</a>,
+        <a href="/writing/building-fastbreak">FastBreak</a> and
+        <a href="/writing/building-finray">FinRay</a> write-ups.
+      </p>
+    </div>
+  </article>
+</BaseLayout>
+
+<style>
+  .post {
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    color: var(--color-foreground);
+  }
+  :global(html.dark) .post { color: var(--color-background); }
+  .post p { margin: 0 0 1.4em; }
+  .post h2 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: 2.1rem;
+    line-height: 1.15;
+    margin: 2.4em 0 0.7em;
+  }
+</style>
