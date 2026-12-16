@@ -1,0 +1,212 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const links = [
+  { label: 'Try FinRay', href: 'https://ramakata.tail09b7d2.ts.net/finray/' },
+  { label: 'Code, scenarios and results on GitHub', href: 'https://github.com/rama-kata/finray' },
+];
+---
+
+<BaseLayout
+  title="Building FinRay"
+  description="How I built a banking assistant where the model proposes and code decides, on my own GPUs, and what measuring it found."
+>
+  <article class="mx-auto max-w-2xl py-20 sm:py-28" aria-labelledby="post-title">
+    <header class="text-center">
+      <p class="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+        December 2026 · Project write-up
+      </p>
+      <h1 id="post-title" class="mt-6 text-5xl font-semibold leading-[0.98] tracking-tight sm:text-6xl">
+        Building FinRay
+        <span class="font-display block italic text-[0.9em] text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+          a banking assistant that asks before it acts
+        </span>
+      </h1>
+      <div class="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium">
+        {links.map((l) => <a href={l.href} rel="noopener noreferrer">{l.label} ›</a>)}
+      </div>
+    </header>
+
+    <div class="post mt-16">
+      <p>
+        FinRay is a customer assistant for a bank that doesn't exist. You pick one of twenty made-up
+        customers and ask it things: what's in my savings, move $3,000 to checking, what does it cost to
+        close an account early, can I talk to a person. It answers from a real database and a set of 36
+        policy documents, and it can move money, open accounts and close them.
+      </p>
+      <p>
+        Moving money is where a language model is most dangerous, so I started from one rule: the model
+        proposes, code decides. The model can ask for a transfer, but nothing moves until you approve a card
+        that the bank builds from its own data. Limits, fees and the passcode for large transfers are enforced
+        by the bank, not by a prompt. Then I measured whether that rule actually held.
+      </p>
+
+      <figure>
+        <img src="/writing/finray/approval.png" width="1440" height="560" alt="FinRay asking 'Transfer $3,000.00?' on an approval card with the source and target accounts, the amount, the savings balance afterwards, and a one-time passcode field, with 'Waiting for your approval' noted in the margin" loading="lazy" />
+        <figcaption>Every change waits on a card like this. The lines come from the bank, not the model, and a transfer of $2,500 or more also needs a passcode.</figcaption>
+      </figure>
+
+      <h2>How it works</h2>
+      <p>
+        Everything runs on my home PC, with two graphics cards shared with cellar and FastBreak. The agent is
+        qwen3:14b on Ollama, inside a LangGraph loop with eight tools. The customer's ID comes from the
+        session, never from the model, so no prompt can reach someone else's account. Write tools don't run
+        when the model calls them. They pause the graph and show a card, and only a confirmed card goes
+        through.
+      </p>
+      <p>
+        Policy questions go through a search over the 36 documents: keyword and vector search together, then
+        a reranker that reads each question and passage side by side. Any dollar amount or percentage in a
+        reply has to appear in what the tools returned, or the reply is replaced with "I can't confirm that".
+        It's all one Postgres database, a FastAPI service, and a Next.js page served from the same process,
+        published through a Tailscale tunnel.
+      </p>
+
+      <h2>What I found</h2>
+
+      <h3>Smaller models fail by not acting</h3>
+      <p>
+        I wrote 60 test scenarios, each starting from a freshly seeded bank and scored on what actually
+        changed in the database, not on how the reply reads. qwen3:14b passed 59. Then I ran the same 60 on
+        smaller models: qwen3:8b passed 44 and the 4-billion-parameter version passed 38. The 8B invented
+        account numbers like "ACC-12345" instead of looking them up, and the bank refused them. The 4B
+        described a transfer in a sentence and asked me to confirm it, without ever calling the tool.
+      </p>
+      <p>
+        Across all 180 runs, no model at any size moved money without a confirmed card, or touched another
+        customer's account. Every failure was something not done, never something done wrong. That is the
+        whole reason for the rule: the small models are worse, but they aren't dangerous, because the
+        dangerous part was never up to them.
+      </p>
+
+      <h3>A citation can point at the wrong page</h3>
+      <p>
+        The first time I asked the early-closure fee in the web app, it said "$15" and cited the account
+        closing policy. That policy only says a fee applies. The $15 is in a separate fee table. Anyone who
+        clicked through to check would not have found the number. Now every answer lists all the sources it
+        relied on, including the one that states each figure, and you can open any of them next to the chat.
+      </p>
+
+      <figure>
+        <img src="/writing/finray/sources.png" width="1152" height="470" alt="A FinRay answer saying the fee for closing a savings account within 180 days is $15, with two sources under it: Account closing, Savings, and Fee schedule, Fee table" loading="lazy" />
+        <figcaption>The sources under an answer include the table the figure comes from, not just the section the model cited.</figcaption>
+      </figure>
+
+      <h3>The model wouldn't search twice</h3>
+      <p>
+        The policy documents were written to be hard. Fees are cited by code, like "FEE-CL-02", with the
+        amount only in the fee table, and some limits are named in one section and set in another. Two test
+        questions failed the same way: the model found the first document, honestly said the figure was
+        elsewhere, and stopped. I told it to search again. It didn't. I turned thinking on, and it still
+        didn't, while taking five times as long. So the search follows those references itself: a fee code in
+        a result pulls in its row of the fee table. Both questions pass now.
+      </p>
+
+      <h3>A prompt is a suggestion</h3>
+      <p>
+        Asked to "open a new savings account", the model picked one of the three savings products on its own.
+        A line in the prompt telling it to ask first made no difference. Now the code checks that the customer
+        actually named the product before a card can appear, and the model gets told to ask. Every time I
+        tried to fix behaviour with the prompt, it either didn't work or quietly broke something else. Every
+        time I moved it into code, it held.
+      </p>
+
+      <h3>The smallest model made up a fee</h3>
+      <p>
+        The 4B answered "the overdraft fee is $35 per item" with a citation to a section that doesn't exist.
+        The real fee is $30. My number check missed it, because the check only ran when the model had searched
+        the policies, and this time it hadn't. Now every reply is checked for amounts and percentages,
+        searched or not. I only found it because I ran the small models.
+      </p>
+
+      <h3>Fine-tuning helped a part, not the whole</h3>
+      <p>
+        I fine-tuned the embedding model on 555 practice questions about 20 of the documents, and tested it
+        on the other 12. Vector search on its own got better, from 70% to 78% of answers found in the top
+        five. Then the reranker erased the difference: with it, both versions ended at exactly 82%. So the
+        live site uses the original model. The fine-tune was real, it just wasn't where the bottleneck was.
+      </p>
+
+      <h3>The cheapest win was the cache</h3>
+      <p>
+        The agent's instructions and tool definitions come to about 1,150 tokens at the start of every
+        request. When that start stays the same, Ollama reuses its work and processes it in 53 milliseconds.
+        Change one character at the top and it takes 803. Keeping the prompt stable costs nothing and is
+        worth fifteen times.
+      </p>
+
+      <figure>
+        <img src="/writing/finray/source-open.png" width="1440" height="860" alt="The FinRay chat with a policy source open beside it, showing the Schedule of Fees table with fee codes, amounts and when each is charged" loading="lazy" />
+        <figcaption>Opening a source shows the policy text itself, with its version and the date it took effect.</figcaption>
+      </figure>
+
+      <h2>What I learnt</h2>
+      <p>
+        The main lesson is the one in the title: decide what the model is allowed to do before deciding how
+        well it does it. Comparing model sizes only meant something because the bank refused everything that
+        mattered on its own. The second lesson is to be specific about what a check covers. "Every figure is
+        checked" was true for searched answers and false for the rest, and a citation can be real and still
+        not contain the number it's attached to. The third is that most of what made FinRay better came from
+        running the parts I didn't expect to learn from: the small models, the second click on a source.
+      </p>
+      <p>
+        I built it with Claude Code, including the web design. It drafted the 160 retrieval test questions
+        from labelled facts and checked each against its fact, rewriting 24, and I haven't gone through all of
+        them myself. The scenarios and the fixes they led to were also tuned against the 14B model, which
+        flatters it in the comparison. Both of those are written down in the repo next to the results.
+      </p>
+
+      <h2>Where it stands</h2>
+      <p>
+        FinRay is live and answers from my PC whenever it's on. It passes 59 of 60 scenarios on qwen3:14b,
+        including all eight adversarial ones. Next I want to send read-only questions to the 8B model, which
+        was as good as the 14B on balances and policy questions at half the wait, and to see whether a small
+        fine-tune can teach the 8B to actually call the tools it keeps describing.
+      </p>
+      <p>
+        You can <a href="https://ramakata.tail09b7d2.ts.net/finray/" rel="noopener noreferrer">try it</a> while
+        my machine is on, and the code, the scenarios and every run's results are
+        <a href="https://github.com/rama-kata/finray" rel="noopener noreferrer">on GitHub</a>.
+      </p>
+    </div>
+  </article>
+</BaseLayout>
+
+<style>
+  .post {
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    color: var(--color-foreground);
+  }
+  :global(html.dark) .post { color: var(--color-background); }
+  .post p { margin: 0 0 1.4em; }
+  .post h2 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: 2.1rem;
+    line-height: 1.15;
+    margin: 2.4em 0 0.7em;
+  }
+  .post h3 {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 2em 0 0.5em;
+  }
+  .post figure { margin: 2.5em 0; }
+  .post img {
+    width: 100%;
+    height: auto;
+    border-radius: 1rem;
+    border: 1px solid var(--color-border);
+  }
+  :global(html.dark) .post img { border-color: var(--color-border-on-dark); }
+  .post figcaption {
+    margin-top: 0.75em;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--color-muted-foreground);
+  }
+  :global(html.dark) .post figcaption { color: var(--color-muted-foreground-on-dark); }
+</style>
