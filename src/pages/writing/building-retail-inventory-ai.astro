@@ -1,0 +1,158 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const links = [
+  { label: 'Code and notebook on GitHub', href: 'https://github.com/rama-kata/retail-inventory-ai' },
+];
+---
+
+<BaseLayout
+  title="Building retail-inventory-ai"
+  description="Rereading the inventory forecasting notebook I wrote as I finished college, and what it got wrong."
+>
+  <article class="mx-auto max-w-2xl py-20 sm:py-28" aria-labelledby="post-title">
+    <header class="text-center">
+      <p class="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+        November 2026 · Project write-up
+      </p>
+      <h1 id="post-title" class="mt-6 text-5xl font-semibold leading-[0.98] tracking-tight sm:text-6xl">
+        Building retail-inventory-ai
+        <span class="font-display block italic text-[0.9em] text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+          rereading my college notebook
+        </span>
+      </h1>
+      <div class="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium">
+        {links.map((l) => <a href={l.href} rel="noopener noreferrer">{l.label} ›</a>)}
+      </div>
+    </header>
+
+    <div class="post mt-16">
+      <p>
+        In May 2025, the month I finished college, I started a project on inventory for small retailers. It
+        uses real sales data from Montgomery County, Maryland, which runs its own liquor stores and
+        warehouse: about 307,000 rows of monthly sales for 34,000 wines, beers and spirits. The plan was to
+        measure how well each item sells, forecast next month's demand, flag slow sellers, and let you ask
+        questions about the catalog in plain English.
+      </p>
+      <p>
+        I came back to it in 2026 and turned the notebook into a web app, and later into the demand
+        forecaster behind <a href="/writing/building-cellar">cellar</a>'s stock answers. Going back through
+        the original to write this, I found that most of what it concluded wasn't true. This post is about
+        those mistakes, because they taught me more than the parts that worked.
+      </p>
+
+      <h2>How it works</h2>
+      <p>
+        The project has three parts. The first computes inventory measures for every item: how fast it
+        sells, how many days of stock are on hand, and an ABC class, where A items make up the top 70% of
+        sales. The second forecasts each item's monthly sales with XGBoost, using sales from 1, 2, 3, 6 and
+        12 months earlier plus the calendar month. The third indexes the product descriptions with
+        sentence embeddings and FAISS, so a local model running in Ollama can answer questions about the
+        catalog.
+      </p>
+      <p>
+        The 2025 version was one Jupyter notebook. The 2026 version is a Plotly Dash app with a dashboard
+        page, a forecasting page, a slow-seller page with a threshold slider, and a chat sidebar on every
+        page. The analysis now lives in a small Python package with 23 tests, which is also what cellar
+        installs.
+      </p>
+
+      <h2>What I found</h2>
+
+      <h3>My turnover rate was a count of months</h3>
+      <p>
+        Turnover is meant to measure how many times an item's stock sells through. I computed it as an
+        item's total sales divided by its average sales. Total divided by average is just the number of
+        rows, so every item's "turnover" was simply how many months it appeared in the data. The notebook
+        printed values like 1, 5, 8 and 24, all whole numbers, and I wrote a paragraph explaining what the
+        histogram said about fast and slow sellers. It was really a histogram of how long each item had been
+        stocked. When I rebuilt it, I divided total sales by average warehouse sales instead and added a
+        test that fails if turnover ever equals the row count again. The data has no stock levels, so this
+        is still an approximation, but at least it measures sales.
+      </p>
+
+      <h3>The forecast comparison compared two different things</h3>
+      <p>
+        The notebook's headline result was that XGBoost beat Prophet, with an average error of 3.68 units a
+        month against 71. But Prophet was tested on an item called WC, which turned out to be "WINE CREDIT",
+        a line for refunds with negative sales, not a product. XGBoost was tested on a different item,
+        trained on 12 months and checked on 3. Two models on two different items say nothing about which
+        model is better. My written summary didn't even match my own output: it said XGBoost's error was in
+        the 50 to 60 range, when the cell above it printed 3.68. I never reran the comparison properly. The
+        app uses XGBoost, but not because of this result.
+      </p>
+
+      <h3>The calendar had holes in it</h3>
+      <p>
+        The data covers June 2017 to September 2020, which is 40 months, but only 24 of them are actually
+        in the file. There is nothing from March to December 2018, and 2020 only has January, March, July
+        and September. I filled the missing months with zero, which told Prophet that the item sold
+        nothing in at least 16 of the 40 months. In the XGBoost version, the gaps and the 12-month feature
+        left blanks in most rows, and dropping those rows cut the items I tried from 40 months to 15 or
+        fewer before training even started, and left WINE CREDIT with none at all.
+      </p>
+
+      <h3>A classifier scored 100% by never seeing the other class</h3>
+      <p>
+        To flag slow sellers, I labelled the bottom slice of items by turnover as slow and trained a
+        classifier to predict that label. It scored 100%. The test set had eight rows, all of them "fast",
+        and the model predicted "fast" for every one. I decided the cutoff was too strict and moved it from
+        the 20th to the 30th percentile, but that wasn't the problem. Every row came from one item, and an
+        item has a single label, so the model could only ever see one class. The output after my change
+        still had no slow rows in the test set. Since the label was a rule I'd written myself, the app now
+        just applies the rule, with a slider for the cutoff, instead of training a model to guess it.
+      </p>
+
+      <h2>What I learnt</h2>
+      <p>
+        Every mistake here produced a clean-looking number, and I believed each one because it was clean.
+        A perfect classifier, a model twenty times better than the other, a tidy distribution. The habit I
+        took from this is to be most suspicious of the results I like the most, and to check what a number
+        is actually counting before writing a paragraph about it. I learnt that lesson again on cellar, where
+        my first perfect score came from test questions that were near-copies of the training ones. The
+        second lesson was to look at the data's calendar before modelling it. A time series with holes in
+        it needs to be handled as one, not filled in.
+      </p>
+
+      <h2>Where it stands</h2>
+      <p>
+        The app fixes the turnover formula, drops the classifier, and indexes 34,000 unique items instead of
+        all 307,000 rows, so the chat sidebar starts quickly. In October 2026 I made the analysis
+        installable and added a forecast for future months, which is what cellar's stock tool calls to
+        estimate how many days an item has left.
+      </p>
+      <p>
+        One problem from the notebook is still there, and I only caught it writing this. The rebuilt
+        forecaster stopped filling gaps with zero, but it now builds "last month's sales" from the previous
+        row, not the previous calendar month. With the gaps in this data, the row before January 2019 is
+        usually February 2018, so "last month" is sometimes eleven months earlier. Next I want to build the features
+        from real calendar months, leave the missing ones empty instead of zero, and rerun the forecast and
+        the Prophet comparison on the same items. The code and the original notebook are
+        <a href="https://github.com/rama-kata/retail-inventory-ai" rel="noopener noreferrer">on GitHub</a>.
+      </p>
+    </div>
+  </article>
+</BaseLayout>
+
+<style>
+  .post {
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    color: var(--color-foreground);
+  }
+  :global(html.dark) .post { color: var(--color-background); }
+  .post p { margin: 0 0 1.4em; }
+  .post h2 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: 2.1rem;
+    line-height: 1.15;
+    margin: 2.4em 0 0.7em;
+  }
+  .post h3 {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 2em 0 0.5em;
+  }
+</style>

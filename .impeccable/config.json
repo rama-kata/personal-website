@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument serif",
+        "createdAt": "2026-11-17T06:27:42.494Z",
+        "reason": "agent triage: Instrument Serif is the site's existing display font (global.css, building-cellar/fastbreak post styles); new post copies that established style"
+      }
+    ]
+  }
+}

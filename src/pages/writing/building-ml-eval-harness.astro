@@ -1,0 +1,152 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const links = [
+  { label: 'Open the dashboard', href: 'https://rama-kata.github.io/ml-eval-harness/' },
+  { label: 'Code on GitHub', href: 'https://github.com/rama-kata/ml-eval-harness' },
+];
+---
+
+<BaseLayout
+  title="Building ml-eval-harness"
+  description="How I built a small harness for comparing local LLMs, and what its first results showed about the metrics themselves."
+>
+  <article class="mx-auto max-w-2xl py-20 sm:py-28" aria-labelledby="post-title">
+    <header class="text-center">
+      <p class="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+        November 2026 · Project write-up
+      </p>
+      <h1 id="post-title" class="mt-6 text-5xl font-semibold leading-[0.98] tracking-tight sm:text-6xl">
+        Building ml-eval-harness
+        <span class="font-display block italic text-[0.9em] text-[var(--color-muted-foreground)] dark:text-[var(--color-muted-foreground-on-dark)]">
+          a judge that passed everything
+        </span>
+      </h1>
+      <div class="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium">
+        {links.map((l) => <a href={l.href} rel="noopener noreferrer">{l.label} ›</a>)}
+      </div>
+    </header>
+
+    <div class="post mt-16">
+      <p>
+        ml-eval-harness is a small tool for comparing language models that run on my own machine. You give
+        it a model name and a file of questions with expected answers, it asks the model each question
+        through Ollama, scores every reply, and saves the run to a database so you can line models up side
+        by side. It also builds a dashboard with a heatmap of scores, a latency chart, and a view of every
+        single answer.
+      </p>
+      <p>
+        I built it before cellar and FastBreak, because I wanted a habit of measuring models instead of
+        trying a few prompts and going with my impression. The tool itself is small. The interesting part
+        was what its first results said about the scores, not the models.
+      </p>
+
+      <h2>How it works</h2>
+      <p>
+        Each question is sent with the temperature at zero, so the same model gives the same answer every
+        time. Every reply gets four scores. Exact match checks whether the reply is the expected answer
+        after ignoring case, punctuation and words like "the". Contains checks whether the expected answer
+        appears anywhere in the reply. Token F1 measures how many words the reply and the answer share. And
+        an optional judge sends the question, the expected answer and the reply to a second model and asks
+        it to call the reply correct, partial or wrong. The harness also times every request and reports
+        the average and the 95th percentile.
+      </p>
+      <p>
+        Runs are stored in SQLite, the command line can compare runs or show a single run answer by answer,
+        and tests run on Python 3.11 to 3.13 on every push. The dashboard is a static page on GitHub Pages.
+      </p>
+
+      <h2>What I found</h2>
+
+      <h3>The judge marked every answer correct</h3>
+      <p>
+        I ran eight small models through the starter questions, from Qwen 2.5 at 0.5B up to 7B, plus Gemma 2,
+        Phi-4 mini, Ministral, Cogito and Qwen 3 at 0.6B. The judge called all 40 answers correct. That
+        looked like good news until I read the answers one by one. Qwen 3 0.6B returned nothing at all for
+        "What is 15 * 17?", and the judge's reason was "The model provided the correct answer of 255." It
+        had read the expected answer I gave it and graded that instead of the reply. On another question
+        Qwen 2.5 3B answered "Hyper Text Transfer Protocol" and the judge said it "matches the expected
+        answer exactly", which it doesn't. A score that is 100% for every model doesn't tell them apart, and
+        the reasons showed it wasn't checking the reply.
+      </p>
+
+      <h3>Exact match measured formatting, not knowledge</h3>
+      <p>
+        The opposite problem showed up with exact match. Qwen 2.5 0.5B scored 0%, the worst of the eight,
+        but it got every question right. It just answered in sentences, like "The capital of France is
+        Paris.", where the others said "Paris". Contains gave it 100%. Ministral answered in bold markdown,
+        and that passed exact match only because stripping punctuation also stripped the asterisks. So
+        exact match mostly measured whether a model answers in one word, which is worth knowing, but it is a
+        different question from whether the model knows the answer.
+      </p>
+
+      <h3>"Hyper Text" fooled three of the four scores</h3>
+      <p>
+        The same "Hyper Text Transfer Protocol" answer failed exact match and contains, because "hyper text"
+        and "hypertext" are different strings, and token F1 gave it 0.57. A person would mark it right. The
+        only score that agreed was the judge, and that was the judge that also passed an empty reply. No
+        single score was right on its own, which is why the dashboard shows all of them next to the actual
+        replies instead of one number.
+      </p>
+
+      <h3>The latency chart mostly measured loading</h3>
+      <p>
+        Gemma 2 took 4.5 seconds on its first question and about 0.13 seconds on the later ones. The first
+        request to a model includes loading it into memory, and with five questions, the 95th percentile is
+        simply the slowest one, so the p95 column was really a column of load times. Qwen 2.5 7B came out as
+        the fastest model of all, at 110ms on average, even though it is the biggest. Its first question
+        cost no more than the rest, so it was already loaded when the run started. The ranking was about
+        what happened to be in memory, not how fast the models are.
+      </p>
+
+      <h2>What I learnt</h2>
+      <p>
+        The main lesson was to read the individual answers before trusting any score built on them. Every
+        problem above was invisible in the summary table and obvious in the per-answer view, which is why
+        that view is in the dashboard. The second lesson was that an LLM judge is a model like any other
+        and needs testing too. Giving it the expected answer made it easier to grade, but also gave it
+        something to repeat back. I took both lessons into my later projects. In cellar, every score comes
+        from checking the store's database instead of reading the reply, and FastBreak scores a query by the
+        rows it returns rather than by how the answer is worded.
+      </p>
+
+      <h2>Where it stands</h2>
+      <p>
+        The harness now records the evals from cellar too. Its router accuracy and agent test conversations
+        aren't question-and-answer pairs, so I added an import command that stores runs scored somewhere
+        else and compares them on accuracy only, leaving the word-matching scores empty instead of
+        pretending they apply.
+      </p>
+      <p>
+        The published dashboard still shows the original five-question run, and the issues above are not
+        fixed yet. Next I want to rerun all eight models on the larger 29-question set, send a warm-up request
+        before timing anything, and test the judge on replies I already know are wrong, including empty
+        ones, before I trust its numbers again. The code and the dashboard are
+        <a href="https://github.com/rama-kata/ml-eval-harness" rel="noopener noreferrer">on GitHub</a>.
+      </p>
+    </div>
+  </article>
+</BaseLayout>
+
+<style>
+  .post {
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    color: var(--color-foreground);
+  }
+  :global(html.dark) .post { color: var(--color-background); }
+  .post p { margin: 0 0 1.4em; }
+  .post h2 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: 2.1rem;
+    line-height: 1.15;
+    margin: 2.4em 0 0.7em;
+  }
+  .post h3 {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 2em 0 0.5em;
+  }
+</style>
