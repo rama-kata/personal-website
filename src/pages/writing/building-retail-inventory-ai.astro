@@ -122,12 +122,20 @@ const links = [
         estimate how many days an item has left.
       </p>
       <p>
-        One problem from the notebook is still there, and I only caught it writing this. The rebuilt
-        forecaster stopped filling gaps with zero, but it now builds "last month's sales" from the previous
-        row, not the previous calendar month. With the gaps in this data, the row before January 2019 is
-        usually February 2018, so "last month" is sometimes eleven months earlier. Next I want to build the features
-        from real calendar months, leave the missing ones empty instead of zero, and rerun the forecast and
-        the Prophet comparison on the same items. The code and the original notebook are
+        One problem from the notebook survived the rebuild, and I only caught it writing this. The rebuilt
+        forecaster stopped filling gaps with zero, but it built "last month's sales" from the previous row,
+        not the previous calendar month. With the gaps in this data, the row before January 2019 is usually
+        February 2018, so "last month" was sometimes eleven months earlier. cellar's copy of the data jumps
+        from September 2020 to June 2026, so there the old version reached back almost six years.
+      </p>
+      <p>
+        I fixed it in December 2026. Each item's sales now go on a full monthly calendar first, a missing
+        month stays unknown instead of becoming zero, and a feature that lands on one is left blank for the
+        model to handle. On the 8,055 items both versions could test on the same months, accuracy barely
+        moved: the median error went from 2.58 to 2.65 units a month, and the new version was better on
+        3,928 items and worse on 4,120. But it now forecasts all 9,244 items with enough history, where the
+        old one dropped 1,113, and "last month" means last month. Next I want to rerun the Prophet comparison
+        on the same items. The code and the original notebook are
         <a href="https://github.com/rama-kata/retail-inventory-ai" rel="noopener noreferrer">on GitHub</a>.
       </p>
     </div>
